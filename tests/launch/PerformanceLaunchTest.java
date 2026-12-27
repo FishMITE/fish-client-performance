@@ -5,6 +5,30 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 class PerformanceLaunchTest {
+    @org.junit.jupiter.api.Test
+    void savedVideoSettings(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        var file = dir.resolve("config/fish-video.json");
+        java.nio.file.Files.createDirectories(file.getParent());
+        java.nio.file.Files.writeString(file, """
+                {"terrainBudget":true,"rtMode":"cinematic","rtRenderScale":75,"rtTaa":true,"other":42}
+                """);
+        for (boolean budget : new boolean[]{true, false}) {
+            GameProcess.run(dir, GameProcess.classpath("client"), Map.of("minecraft.path", GameFixture.GAME,
+                    "fabric.addMods", System.getProperty("performance.jar"), "fish.renderer", "auto",
+                    "probe.video", true), "smoke.PerformanceProbe", "client", Boolean.toString(budget), "true")
+                    .expect("Performance probe passed");
+        }
+        org.junit.jupiter.api.Assertions.assertTrue(java.nio.file.Files.readString(file).contains("other"));
+    }
+
+    @org.junit.jupiter.api.Test
+    void developmentClient(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) throws Exception {
+        GameProcess.run(dir, GameProcess.classpath("client"), Map.of("minecraft.path", GameFixture.GAME,
+                "fabric.addMods", System.getProperty("performance.jar"), "fabric.development", true,
+                "fish.runtimeNamespace", "intermediary"), "smoke.PerformanceProbe", "client", "false", "false")
+                .expect("Performance probe passed");
+    }
+
     @ParameterizedTest
     @CsvSource({"client,vulkan,true,voxel,true", "client,auto,true,auto,true",
             "client,opengl,true,rtx,false", "client,vulkan,false,off,false", "server,opengl,false,off,false",

@@ -1,0 +1,22 @@
+// Highway transforms the intermediary packet layout. Launch the packaged mod on that
+// layout, leaving Loom's named game available for source compilation and IDE navigation.
+tasks.named('runClient', JavaExec) {
+    def mod = tasks.named('remapJar').get().archiveFile.get().asFile
+    def game = loom.minecraftProvider.minecraftClientJar
+    dependsOn 'remapJar'
+    mainClass.set('net.xiaoyu233.fml.relaunch.client.Main')
+    // Keep fish-debug development checks enabled independently of the game namespace.
+    // Append after Loom’s JVM argument provider so its named namespace cannot win.
+    jvmArgumentProviders.add({ ["-Dfish.runtimeNamespace=intermediary", "-Dfabric.development=true"] } as CommandLineArgumentProvider)
+    classpath = files(game, configurations.fishloader, configurations.fishRuntimeLibraries,
+            configurations.fishLwjgl3, configurations.fishLwjgl3Natives, configurations.graphicsRuntimeClasspath)
+    for (prefix in ['fish.rt.', 'fish.rtx.', 'fish.vulkan.']) {
+        systemProperties providers.systemPropertiesPrefixedBy(prefix).get()
+    }
+    def renderer = providers.systemProperty('fish.renderer')
+    if (renderer.isPresent()) systemProperty 'fish.renderer', renderer.get()
+    systemProperty 'minecraft.path', game.absolutePath
+    systemProperty 'fabric.addMods', mod.absolutePath
+    args '--assetsDir', providers.gradleProperty('legacyAssetsDir').getOrElse(
+            new File(loom.files.userCache, 'assets/legacy/1.6.4').absolutePath)
+}

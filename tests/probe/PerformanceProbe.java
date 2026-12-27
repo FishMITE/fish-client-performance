@@ -4,6 +4,8 @@ import net.xiaoyu233.fml.relaunch.Bootstrap;
 import net.xiaoyu233.fml.relaunch.Launch;
 import org.spongepowered.asm.mixin.Mixins;
 import org.lwjglx.graphics.LightingProgram;
+import net.xiaoyu233.fml.config.VideoSettingsRegistry;
+import org.moddedmite.fishloader.config.VideoSettings;
 
 public final class PerformanceProbe {
     public static void main(String[] args) throws Exception {
@@ -16,8 +18,13 @@ public final class PerformanceProbe {
             verify("LongHashMap", "performance.mixin.FixLongHashMap");
             verify("World", "performance.mixin.FixLongHashMapWorld");
             if ("client".equals(args[0])) {
-                verify("Minecraft", "performance.mixin.FpsUnlimited");
-                verify("EntityRenderer", "performance.mixin.FpsUnlimit2");
+                verify("Minecraft", "org.moddedmite.fishloader.builtin.highway.game.menu.mixin.video.FpsUnlimited");
+                verify("EntityRenderer", "org.moddedmite.fishloader.builtin.highway.game.menu.mixin.video.FpsUnlimit2");
+                if (Boolean.getBoolean("fabric.development")) {
+                    var game = Launch.knotLoader.getClassLoader().loadClass("net.minecraft.Minecraft");
+                    if (!Boolean.TRUE.equals(game.getDeclaredMethod("inDevMode").invoke(null)))
+                        throw new AssertionError("fish-debug did not enable MITE DEV mode");
+                }
                 verify("GuiMainMenu", "performance.mixin.PanoramaMixin");
                 boolean applied = Mixins.getMixinsForClass("net.minecraft.EntityRenderer").stream()
                         .anyMatch(info -> info.getClassName().equals("com.pixulse.terrain.mixin.TerrainLoopMixin"));
@@ -32,6 +39,25 @@ public final class PerformanceProbe {
                     if (found != rays) throw new AssertionError(type + " ray tracing: " + found);
                 }
                 if (!LightingProgram.installed()) throw new AssertionError("Lighting controls missing");
+                var panels = VideoSettingsRegistry.open();
+                if (panels.size() != 1) throw new AssertionError("Missing or duplicate panel: " + panels);
+                if (Boolean.getBoolean("probe.video")) {
+                    var panel = panels.getFirst();
+                    if (!"cinematic".equals(System.getProperty("fish.rt.mode"))
+                            || !"0.75".equals(System.getProperty("fish.rt.renderScale"))
+                            || !Boolean.getBoolean("fish.rt.taa") || panel.changed() || panel.restartRequired())
+                        throw new AssertionError("Saved video settings not loaded");
+                    if (applied) {
+                        panel.preset(VideoSettingsRegistry.Preset.BALANCED);
+                        if (!panel.changed() || !panel.restartRequired()) throw new AssertionError("Budget draft");
+                        var edits = new VideoSettingsRegistry.Edits();
+                        panel.collect(edits);
+                        edits.set(VideoSettings.FPS_LIMIT, 0);
+                        edits.save(VideoSettings.VIDEO);
+                        if (panel.changed() || !panel.restartRequired()) throw new AssertionError("Budget save");
+                    }
+                    if (VideoSettings.FPS_LIMIT.get() != 0) throw new AssertionError("FPS limit not applied");
+                }
                 if (rays) {
                     var provider = LightingProgram.provider();
                     if ("rtx".equals(provider.mode())) {
@@ -75,7 +101,7 @@ public final class PerformanceProbe {
             String name = "net.minecraft." + target;
             Class.forName(name, false, Launch.knotLoader.getClassLoader()).getDeclaredMethods();
             if (Mixins.getMixinsForClass(name).stream().noneMatch(info ->
-                    info.getClassName().equals("com.pixulse." + mixin))) throw new AssertionError(mixin);
+                    info.getClassName().equals(mixin.startsWith("org.") ? mixin : "com.pixulse." + mixin))) throw new AssertionError(mixin);
         }
     }
 }

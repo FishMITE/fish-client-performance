@@ -7,8 +7,6 @@
     "FixLongHashMapWorld"
   ],
   "client": [
-    "FpsUnlimited",
-    "FpsUnlimit2",
     "PanoramaMixin"
   ],
   "injectors": {

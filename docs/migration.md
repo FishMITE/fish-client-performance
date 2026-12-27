@@ -4,9 +4,9 @@ FishLoader 8028d20cfa080e19d6e7931270d63c0c19361f25 and fish-client-performance 
 
 | Original FishLoader path | Owner after the split |
 | --- | --- |
-| builtins/fish-performance | com.pixulse.performance, five mixins |
+| builtins/fish-performance | com.pixulse.performance, three mixins. Highway owns both FPS mixins |
 | builtins/fish-terrain | com.pixulse.terrain, one mixin and TerrainBudget |
-| tests/probes/resources/.../mixins.tsv | Six declarations checked by tests/probe/PerformanceProbe.java |
+| tests/probes/resources/.../mixins.tsv | Highway verifies both FPS mixins. PerformanceProbe checks them alongside the external mixins |
 | src/lwjgl3/java/org/lwjglx | Loader retains SDL, rendering lifecycle and shared backends |
 
 ## Launch checks
@@ -21,6 +21,14 @@ bash gradlew -I ../fish-client-performance/tests/integration.gradle \
 ```
 
 The second command adds test sources only for this invocation. It loads transformed classes on both sides without creating a GPU device or starting a world.
+
+## Video settings
+
+Use matching builds of Highway and this mod. Both old and new Loader builds report 4.1.2. Earlier builds lack the FPS mixins now supplied by Highway. Refresh the local Loader repository before compiling the mod.
+
+Highway owns the frame limit, renderer, terrain batching and Metal controls. During client mixin initialization, RayPlugin installs PerformancePanel through VideoSettingsRegistry. The panel defines the update budget, ray tracing and RTX keys in fish-video.json and publishes launch properties before mixin selection. Explicit JVM overrides lock their respective controls.
+
+VideoSettingsRegistry.register takes a unique ID and a panel factory. Highway opens fresh drafts per screen and rebuilds the visible controls on each click. The engine slot accepts paired controls. A single remaining control spans the row. The sections slot supplies independent headings, buttons, choices and sliders. Collect edits via Edits.set so all panels and the frame limit save in one transaction. Removing a mod leaves its stored keys intact.
 
 ## Extension lifecycle
 

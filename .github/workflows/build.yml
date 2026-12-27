@@ -31,8 +31,8 @@ jobs:
       - name: Build split renderer API
         working-directory: build-tools/FishLoader
         run: |
-          bash gradlew lwjgl3Jar -I ../../tests/benchmark.gradle compileBenchmarkJava
-          echo "ORG_GRADLE_PROJECT_fishBridge=$PWD/build/libs/fishloader-4.1.2-lwjgl3.jar" >> "$GITHUB_ENV"
+          bash gradlew publishToMavenLocal -Dmaven.repo.local="$PWD/build/loom-repo" -I ../../tests/benchmark.gradle compileBenchmarkJava
+          echo "fishLoaderRepo=$PWD/build/loom-repo" >> ../../gradle.properties
 
       - name: Build mod and prepare both runtime classpaths
         run: |

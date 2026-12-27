@@ -62,11 +62,9 @@ publishing {
 test { useJUnitPlatform() }
 
 
-// Compile against the split renderer while the published Loom runtime still targets 4.1.0.
-def bridge = providers.gradleProperty('fishBridge').orElse('../FishLoader/build/libs/fishloader-4.1.2-lwjgl3.jar')
-tasks.named('compileJava') {
-    classpath = files(bridge) + classpath
-}
+// Use the same compatibility JAR as the client runtime.
+def bridge = configurations.fishLwjgl3Compatibility
+dependencies { compileOnly files(bridge) }
 
 sourceSets {
     graphics {
@@ -89,3 +87,4 @@ check.dependsOn 'checkRtxScene'
 
 apply from: 'gradle/shaders.gradle'
 apply from: 'gradle/rtx.gradle'
+apply from: 'gradle/client.gradle'
