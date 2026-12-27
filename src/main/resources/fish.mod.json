@@ -3,18 +3,18 @@
   "id": "${id}",
   "version": "${version}",
   "name": "${name}",
-  "description": "A minimal MITE mod for FishLoader.",
-  "authors": ["Example Author"],
-  "license": "CC0-1.0",
-  "icon": "assets/examplemod/icon.png",
+  "description": "Client performance mod for MITE using FishLoader.",
+  "authors": ["INXV"],
+  "license": "MIT",
+  "icon": "assets/fish_client_performance/icon.png",
   "environment": "*",
   "entrypoints": {
-    "main": ["com.example.ExampleMod"],
-    "client": ["com.example.ExampleModClient"],
-    "server": ["com.example.ExampleModServer"]
+    "main": ["com.pixulse.FishClientPerformance"],
+    "client": ["com.pixulse.FishClientPerformanceClient"],
+    "server": ["com.pixulse.FishClientPerformanceServer"]
   },
-  "mixins": ["examplemod.mixins.json"],
-  "accessWidener": "examplemod.accesswidener",
+  "mixins": ["fish_client_performance.mixins.json"],
+  "accessWidener": "fish_client_performance.accesswidener",
   "depends": {
     "fishloader": ">=4.0.1",
     "minecraft": "1.6.4-mite",

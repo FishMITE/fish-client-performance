@@ -1,6 +1,6 @@
 {
   "required": true,
-  "package": "com.example.mixin",
+  "package": "com.pixulse.mixin",
   "mixins": ["MinecraftServerMixin"],
   "client": ["client.MinecraftClientMixin"],
   "injectors": { "defaultRequire": 1 }

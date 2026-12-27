@@ -18,7 +18,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: example-jars
+          name: fish-client-performance-jars
           path: dist
       - name: Create GitHub release
         env:
