@@ -7,7 +7,16 @@ version = project.mod_version
 group = project.maven_group
 base.archivesName = project.archives_base_name
 
+repositories { mavenCentral() }
+
 dependencies {
+    compileOnly 'org.lwjgl:lwjgl-vulkan:3.4.3'
+    compileOnly 'org.lwjgl:lwjgl-vma:3.4.3'
+    compileOnly 'org.lwjgl:lwjgl-opengl:3.4.3'
+    compileOnly 'org.joml:joml:1.10.8'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
+
     minecraft "org.moddedmite:minecraft:${project.minecraft_version}"
     mappings "org.moddedmite:mcp:${project.mcp_mappings}:v2"
     fishloader "org.moddedmite:fishloader:${project.loader_version}"
@@ -28,7 +37,13 @@ java {
     withSourcesJar()
 }
 
+tasks.named('sourcesJar') {
+    from('LICENSES') { into 'LICENSES' }
+    from('LICENSE')
+}
+
 jar {
+    from('LICENSES') { into 'LICENSES' }
     def archiveName = base.archivesName.get()
     from('LICENSE') {
         rename { "LICENSE_${archiveName}" }
@@ -43,3 +58,34 @@ publishing {
         }
     }
 }
+
+test { useJUnitPlatform() }
+
+
+// Compile against the split renderer while the published Loom runtime still targets 4.1.0.
+def bridge = providers.gradleProperty('fishBridge').orElse('../FishLoader/build/libs/fishloader-4.1.2-lwjgl3.jar')
+tasks.named('compileJava') {
+    classpath = files(bridge) + classpath
+}
+
+sourceSets {
+    graphics {
+        java.srcDir 'tests/graphics'
+        compileClasspath += files(bridge, sourceSets.main.output)
+        runtimeClasspath += files(bridge, sourceSets.main.output)
+    }
+}
+dependencies {
+    graphicsImplementation 'org.joml:joml:1.10.8'
+    for (module in ['lwjgl', 'lwjgl-vulkan', 'lwjgl-vma', 'lwjgl-opengl', 'lwjgl-sdl']) {
+        graphicsImplementation "org.lwjgl:$module:3.4.3"
+    }
+}
+tasks.register('checkRtxScene', JavaExec) {
+    classpath = sourceSets.graphics.runtimeClasspath
+    mainClass = 'com.pixulse.raytracing.vulkan.RtxSceneProbe'
+}
+check.dependsOn 'checkRtxScene'
+
+apply from: 'gradle/shaders.gradle'
+apply from: 'gradle/rtx.gradle'

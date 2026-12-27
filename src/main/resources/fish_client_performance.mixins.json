@@ -1,7 +1,0 @@
-{
-  "required": true,
-  "package": "com.pixulse.mixin",
-  "mixins": ["MinecraftServerMixin"],
-  "client": ["client.MinecraftClientMixin"],
-  "injectors": { "defaultRequire": 1 }
-}

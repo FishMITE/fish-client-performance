@@ -1,0 +1,96 @@
+import java.security.MessageDigest
+
+// Keep the normal release build portable. A native edit invalidates the pinned x64 build.
+def source = file('src/main/native/rtx')
+def pinned = new File(source, 'windows-x64')
+def digest = { File f -> HexFormat.of().formatHex(MessageDigest.getInstance('SHA-256').digest(f.bytes)) }
+def rebuild = providers.gradleProperty('rebuildFishRTX').isPresent()
+def output = layout.buildDirectory.dir('fish-rtx')
+def dll = rebuild ? output.get().file('Release/FishRTX.dll').asFile : new File(pinned, 'FishRTX.dll')
+def nativeFiles = fileTree(source) { include '*.cpp', '*.h', 'CMakeLists.txt' }
+if (rebuild) {
+    def configure = tasks.register('configureFishRTX', Exec) {
+        def nrd = providers.environmentVariable('NRD_SOURCE')
+        def sl = providers.environmentVariable('STREAMLINE_SDK')
+        doFirst {
+            commandLine 'cmake', '-S', source, '-B', output.get().asFile, '-A', 'x64',
+                    "-DNRD_SOURCE=${nrd.get()}", "-DSTREAMLINE_SDK=${sl.get()}"
+        }
+    }
+    tasks.register('buildFishRTX', Exec) {
+        dependsOn configure
+        commandLine 'cmake', '--build', output.get().asFile, '--config', 'Release', '--target', 'FishRTX'
+    }
+}
+def runtime = tasks.register('rtxWindowsZip', Zip) {
+    group = 'distribution'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    archiveClassifier = 'rtx-windows-x64'
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    if (rebuild) dependsOn 'buildFishRTX'
+    inputs.property('rebuild', rebuild)
+    inputs.files(nativeFiles, new File(pinned, 'SHA256SUMS'))
+    from(dll)
+    from('LICENSES') { into 'licenses' }
+    from(pinned) { include 'licenses/**' }
+    doFirst {
+        if (!rebuild) {
+            def hashes = new File(pinned, 'SHA256SUMS').readLines('UTF-8') as Set
+            def actual = (nativeFiles.files + [dll]).collect { f ->
+                digest(f) + '  ' + source.toPath().relativize(f.toPath()).toString().replace(File.separator, '/')
+            } as Set
+            if (hashes != actual) throw new GradleException('FishRTX source or DLL changed. Rebuild with -PrebuildFishRTX.')
+        }
+        def image = new String(dll.bytes, 'ISO-8859-1')
+        for (name in ['fishHudless', 'fishNrdCreateSplit', 'fishNrdRunSplit']) {
+            if (!image.contains(name + '\u0000')) throw new GradleException("FishRTX.dll missing $name")
+        }
+    }
+}
+publishing.publications.mavenJava.artifact(runtime)
+def checksum = tasks.register('rtxWindowsChecksum') {
+    def archive = runtime.flatMap { it.archiveFile }
+    def outputFile = archive.map { new File(it.asFile.path + '.sha256') }
+    inputs.file(archive)
+    outputs.file(outputFile)
+    doLast {
+        def zip = archive.get().asFile
+        outputFile.get().setText(digest(zip) + '  ' + zip.name + '\n', 'UTF-8')
+    }
+}
+tasks.named('assemble') { dependsOn checksum }
+
+// Hash the actual remapped distribution, never the development or sources JAR.
+def manifest = tasks.register('performanceRuntime') {
+    def jarFile = tasks.named('remapJar').flatMap { it.archiveFile }
+    def archive = runtime.flatMap { it.archiveFile }
+    def target = layout.buildDirectory.file('libs/performance-runtime.json')
+    def release = project.version.toString()
+    inputs.files(jarFile, archive)
+    inputs.property('release', release)
+    outputs.file(target)
+    doLast {
+        def data = [schema: 1, version: release, loader: '4.1.2', mite: 196,
+                    jarSha256: digest(jarFile.get().asFile), zipSha256: digest(archive.get().asFile),
+                    dllSha256: digest(dll), streamline: '2.14.16']
+        target.get().asFile.setText(groovy.json.JsonOutput.prettyPrint(groovy.json.JsonOutput.toJson(data)) + '\n', 'UTF-8')
+    }
+}
+tasks.named('assemble') { dependsOn manifest }
+
+// The mod verifies the native binary before opening it, independently of the launcher.
+def nativeDigest = tasks.register('fishRtxDigest') {
+    if (rebuild) dependsOn 'buildFishRTX'
+    def target = layout.buildDirectory.file('generated/rtx/FishRTX.sha256')
+    inputs.file(dll)
+    outputs.file(target)
+    doLast { target.get().asFile.setText(digest(dll) + '\n', 'UTF-8') }
+}
+tasks.named('processResources') {
+    from(nativeDigest) { into 'com/pixulse/raytracing/vulkan' }
+}
+tasks.named('test') {
+    inputs.file(dll)
+    systemProperty 'test.rtx.dll', dll.absolutePath
+}

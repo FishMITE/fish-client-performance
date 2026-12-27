@@ -1,0 +1,191 @@
+def suite = performanceSuite
+sourceSets.benchmark.java.srcDir(new File(suite, 'benchmark/java'))
+sourceSets.benchmark.compileClasspath += files(project(":builtins:mixinextras").sourceSets.main.output,
+        project(":builtins:fish-highway").sourceSets.api.output)
+def namedGame = runConfig.localJar
+def packName = 'MITE Resource Pack 1.6.4'
+def packDir = new File(runDir, 'resourcepacks')
+def clientFiles = probeClasspaths.client.minus(sourceSets.smokeTest.output)
+def osName = providers.systemProperty('os.name').get().toLowerCase(Locale.ROOT)
+def arch = providers.systemProperty('os.arch').get()
+def platform = osName.startsWith('mac') ? 'macos' : osName.startsWith('windows') ? 'windows' : 'linux'
+def classifier = platform + (arch in ['aarch64', 'arm64'] ? '-arm64' : '')
+def hostVulkanNatives = configurations.vulkanNatives.filter { it.name.endsWith("-natives-${classifier}.jar") }
+def vulkanFiles = files(configurations.vulkanLibraries, hostVulkanNatives)
+def mod = providers.gradleProperty('performanceJar').map { file(it) }
+
+// Terrain profiling is opt-in and uses a disposable copy of a fixed save.
+['benchmarkVulkanTerrain', 'benchmarkOpenGLTerrain'].each { taskName ->
+    def vulkan = taskName.contains('Vulkan')
+    def folder = layout.buildDirectory.dir("world/${taskName}").get().asFile
+    def game = providers.gradleProperty('worldGameJar').map { file(it) }.getOrElse(namedGame)
+    def pack = providers.gradleProperty('worldPackDir').map { file(it) }.getOrElse(packDir)
+    def save = providers.gradleProperty('worldFixture').map { file(it) }
+    tasks.register(taskName, JavaExec) {
+        group = 'verification'
+        description = 'Benchmark terrain with ' + (vulkan ? 'Vulkan' : 'OpenGL')
+        dependsOn benchmarkClasses, shadowJar, prepareLwjgl3Resources, 'prepareLegacyAudio'
+        classpath = files(clientFiles.minus(vulkanFiles).filter { it != namedGame }, game)
+        if (vulkan) classpath vulkanFiles
+        mainClass = 'net.xiaoyu233.fml.relaunch.client.Main'
+        workingDir = folder
+        jvmArgs(runConfig.jvmArgs)
+        systemProperty 'minecraft.client.jar', game.absolutePath
+        jvmArgs '--enable-native-access=ALL-UNNAMED'
+        if (platform == 'macos') jvmArgs '-XstartOnFirstThread', '-Djava.awt.headless=true'
+        systemProperty 'fish.renderer', vulkan ? 'vulkan' : 'opengl'
+        systemProperty 'probe.expectVulkan', vulkan
+        systemProperty 'fish.lwjgl3.hidpi', providers.gradleProperty('hidpi').getOrElse('false')
+        def gameArgs = runConfig.gameArgs.collect { it == runDir ? folder : it }
+        def resolution = providers.gradleProperty('profileResolution')
+        if (resolution.isPresent()) {
+            if (!(resolution.get() ==~ /[1-9][0-9]{2,3}x[1-9][0-9]{2,3}/))
+                throw new GradleException('Expected -PprofileResolution=1920x1080')
+            def (width, height) = resolution.get().split('x')
+            gameArgs[gameArgs.indexOf('--width') + 1] = width
+            gameArgs[gameArgs.indexOf('--height') + 1] = height
+        }
+        args gameArgs
+        def budget = providers.gradleProperty('chunkBudgetUs')
+        if (!budget.isPresent() && providers.gradleProperty('chunkTail').isPresent())
+            throw new GradleException('chunkTail requires -PchunkBudgetUs')
+        def policy = providers.gradleProperty('profileWorld').getOrElse(budget.isPresent() ? 'capped' : 'paired')
+        if (!(policy in ['', 'true', 'paired', 'reverse', 'capped', 'bypass']))
+            throw new GradleException('Expected -PprofileWorld or one of paired, reverse, capped, bypass')
+        def order = policy in ['', 'true'] ? 'legacy' : policy
+        int count = providers.gradleProperty('profileFrames').getOrElse(order == 'legacy' ? '180' : '3000').toInteger()
+        if (count < 100 || count > 30000) throw new GradleException('profileFrames must be 100..30000')
+        timeout = java.time.Duration.ofSeconds(300 + (long) (count / 10))
+        systemProperty 'fish.profile', 'true'
+        systemProperty 'fish.profile.minimal', providers.gradleProperty('profileMinimal').isPresent()
+        def route = providers.gradleProperty('profileRoute').getOrElse(budget.isPresent() ? 'travel' : 'static')
+        if (budget.isPresent()) {
+            int micros = budget.get().toInteger()
+            if (order != 'capped' || route != 'travel' || providers.gradleProperty('profileMinimal').isPresent())
+                throw new GradleException('chunkBudgetUs requires a detailed, capped terrain benchmark with the travel route')
+            if (micros < 0 || micros > 16000) throw new GradleException('chunkBudgetUs must be 0..16000')
+            systemProperty 'probe.chunkBudgetUs', micros
+            systemProperty 'probe.chunkTail', providers.gradleProperty('chunkTail').isPresent()
+        }
+        if (!(route in ['static', 'travel', 'turn', 'player', 'shadow', 'lighting', 'torches', 'water', 'pool', 'grove', 'gi', 'landscape', 'actors', 'rainyard', 'mine', 'cabin', 'window', 'street', 'gallery', 'cornell', 'alcove']))
+            throw new GradleException('profileRoute must be static, travel, turn, player, shadow, lighting, torches, water, pool, grove, gi, landscape, actors, rainyard, mine, cabin, window, street, gallery, cornell or alcove')
+        systemProperty 'probe.route', route
+        if (providers.gradleProperty('profileRtxFixedExposure').isPresent()) systemProperty 'probe.fixedExposure', true
+        if (providers.gradleProperty('profileRtxMotion').isPresent()) systemProperty 'probe.rtxMotion', true
+        if (providers.gradleProperty('profileRtxGlass').isPresent()) systemProperty 'probe.rtxGlass', true
+        def materialPack = providers.gradleProperty('profileMaterialPack').map { file(it) }
+        if (materialPack.isPresent()) {
+            if (!vulkan || route != 'gallery' || order != 'capped' || providers.gradleProperty('profileLightSequence').isPresent())
+                throw new GradleException('profileMaterialPack needs Vulkan, gallery, capped mode and normal screenshots')
+            systemProperty 'probe.materialPack', 'FishMaterialProbe.zip'
+        }
+        if (providers.gradleProperty('profileLightSequence').isPresent()) {
+            if (taskName != 'benchmarkVulkanTerrain' || !(route in ['mine','cabin','window','street','gallery','cornell','alcove','grove']) || order != 'capped')
+                throw new GradleException('profileLightSequence needs Vulkan, a local lighting route or grove, and capped mode')
+            systemProperty 'probe.lightSequence', true
+            if (providers.gradleProperty('profileLightSequence').get() == 'recovery') {
+                if (!(route in ['alcove', 'cornell']))
+                    throw new GradleException('profileLightSequence=recovery requires alcove or cornell')
+                systemProperty 'probe.recoveryFrames', true
+            }
+            if (providers.gradleProperty('profileLightSequence').get() in ['fixed', 'recovery'])
+                systemProperty 'probe.fixedExposure', true
+            if (route == 'grove' && providers.gradleProperty('profileGroveFrames').isPresent())
+                systemProperty 'probe.groveFrames', true
+            if (providers.gradleProperty('profileLightSequence').get() == 'motion') {
+                if (route != 'grove') throw new GradleException('profileLightSequence=motion requires the grove route')
+                systemProperty 'probe.groveMotion', true
+            }
+        }
+        if (systemProperties['probe.fixedExposure']) {
+            systemProperty(systemProperties['probe.lightSequence'] ? 'fish.rt.fixedExposure' : 'fish.rtx.fixedExposure', true)
+        }
+        systemProperty 'probe.meshCoverage', providers.gradleProperty('meshCoverage').isPresent()
+        if (providers.gradleProperty('profileJfr').isPresent()) {
+            def recording = new File(folder, 'profile.jfr')
+            doFirst { project.delete(recording) }
+            jvmArgs '-XX:StartFlightRecording=settings=profile,filename=profile.jfr,dumponexit=true'
+            doLast { assert recording.length() > 0 }
+        }
+        int cap = providers.gradleProperty('profileCap').getOrElse('120').toInteger()
+        int distance = providers.gradleProperty('profileDistance').getOrElse('2').toInteger()
+        if (!(cap in [60, 120]) || !(distance in 0..3)) throw new GradleException('Invalid profileCap or profileDistance')
+        systemProperty 'probe.cap', cap
+        // At 60 Hz even vanilla can get new work before six consecutive idle frames.
+        systemProperty 'probe.requireRecovery', cap == 120 || providers.gradleProperty('requireRecovery').isPresent()
+        systemProperty 'probe.distance', distance
+        doFirst {
+            def config = new File(folder, 'config/fish-video.json')
+            config.parentFile.mkdirs()
+            def values = config.exists() ? new groovy.json.JsonSlurper().parse(config) : [:]
+            values.fpsLimit = cap
+            config.text = groovy.json.JsonOutput.toJson(values)
+        }
+        systemProperty 'probe.frames', count
+        systemProperty 'probe.order', order
+        doLast {
+            assert new File(folder, 'profile.txt').isFile()
+            assert new File(folder, 'frames.csv').isFile()
+            assert new File(folder, 'trace.csv').isFile()
+            def archive = java.nio.file.Files.createTempDirectory(
+                    file("${layout.buildDirectory.get()}/reports/vulkan").tap { mkdirs() }.toPath(),
+                    "${taskName}-${route}-").toFile()
+            project.copy {
+                from folder
+                include 'frames.csv', 'trace.csv', 'rtx.csv', 'profile.txt', 'screenshots/*.png', 'options.txt', 'logs/latest.log'
+                if (systemProperties['probe.groveFrames']) include 'grove-*.bin'
+                into archive
+            }
+            def revision = providers.exec { commandLine 'git', 'describe', '--always', '--dirty' }.standardOutput.asText.get().trim()
+            new File(archive, 'run.txt').text = "${revision}\n${systemProperties.findAll { k,v -> k.startsWith('probe.') || k.startsWith('fish.') }}\n"
+            println "Archived ${archive}"
+        }
+        def probe = new File(folder, 'probe')
+        classpath probe
+        systemProperties providers.systemPropertiesPrefixedBy('fish.rt.').get()
+        systemProperties providers.systemPropertiesPrefixedBy('fish.rtx.').get()
+        systemProperties providers.systemPropertiesPrefixedBy('fish.vulkan.').get()
+        inputs.file(mod).withPropertyName('performanceJar').optional()
+        doFirst {
+            if (!mod.isPresent()) throw new GradleException('Profiling requires -PperformanceJar=<built mod jar>')
+            systemProperty 'fabric.addMods', [probe, mod.get()].join(File.pathSeparator)
+            if (providers.gradleProperty('vulkanValidation').isPresent())
+                throw new GradleException('Run validation and profiling separately')
+            if (!save.isPresent()) throw new GradleException('Profiling requires -PworldFixture=<fixed save>')
+            project.delete(new File(folder, 'rtx.csv'), new File(folder, 'frames.csv'), new File(folder, 'profile.txt'), new File(folder, 'trace.csv'))
+            project.sync {
+                from(sourceSets.benchmark.output.classesDirs) { include 'worldprobe/**' }
+                from(new File(suite, 'benchmark/mod')) {
+                    if (providers.gradleProperty('meshCoverage').isPresent()) {
+                        filesMatching('worldprobe.mixins.json') {
+                            filter { line -> line.replace('"ChunkProbe"', '"ChunkProbe", "MeshProbe"') }
+                        }
+                    }
+                }
+                into probe
+            }
+            def target = new File(folder, 'MITE/saves/1.6.4/WorldProbe')
+            assert new File(save.get(), 'level.dat').isFile()
+            assert !save.get().canonicalFile.toPath().startsWith(folder.canonicalFile.toPath())
+            project.sync { from save.get(); into target }
+            project.copy {
+                from pack
+                include packName + '.zip', packName + '/**'
+                into new File(folder, 'resourcepacks')
+            }
+            if (materialPack.isPresent()) {
+                def overlay = materialPack.get()
+                if (!overlay.isFile() || !overlay.name.endsWith('.zip'))
+                    throw new GradleException('Expected -PprofileMaterialPack=/path/to/pack.zip')
+                project.copy {
+                    from overlay
+                    into new File(folder, 'resourcepacks')
+                    rename { 'FishMaterialProbe.zip' }
+                }
+            }
+            project.delete(new File(folder, 'screenshots'))
+            def fancy = providers.gradleProperty('profileFancy').getOrElse('true').toBoolean()
+            new File(folder, 'options.txt').text = "lang:en_US\nfancyGraphics:${fancy}\nviewDistance:${systemProperties['probe.distance']}\nmusic:0.0\nsound:0.0\nenableVsync:false\nfpsLimit:3\n"
+        }
+    }
+}

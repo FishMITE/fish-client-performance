@@ -1,0 +1,8 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.pixulse.terrain.mixin",
+  "plugin": "com.pixulse.terrain.TerrainPlugin",
+  "client": ["TerrainLoopMixin"],
+  "injectors": { "defaultRequire": 0 }
+}

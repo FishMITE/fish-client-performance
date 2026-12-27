@@ -1,0 +1,11 @@
+// Apply to a FishLoader checkout with -I and -PperformanceJar=/absolute/path/to/mod.jar
+def suite = initscript.sourceFile.parentFile
+gradle.projectsEvaluated {
+    def loader = gradle.rootProject
+    if (!loader.tasks.findByName('launchTest')) return
+    loader.sourceSets.launchTest.java.srcDir(new File(suite, 'launch'))
+    loader.sourceSets.smokeTest.java.srcDir(new File(suite, 'probe'))
+    loader.tasks.named('launchTest') {
+        systemProperty 'performance.jar', loader.file(loader.property('performanceJar')).absolutePath
+    }
+}

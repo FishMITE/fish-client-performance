@@ -1,0 +1,8 @@
+// Apply to the split Loader checkout so the probes compile against its named game.
+def suite = initscript.sourceFile.parentFile
+gradle.projectsEvaluated {
+    def loader = gradle.rootProject
+    if (!loader.tasks.findByName('compileBenchmarkJava')) return
+    loader.ext.performanceSuite = suite
+    loader.apply from: new File(suite, 'benchmark/world.gradle')
+}
