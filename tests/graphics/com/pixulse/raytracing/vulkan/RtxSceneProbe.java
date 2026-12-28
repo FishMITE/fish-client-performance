@@ -280,6 +280,10 @@ public final class RtxSceneProbe {
     }
 
     private static void verifyLightingOptions() {
+        System.setProperty("fish.profile", "true");
+        System.setProperty("fish.profile.minimal", "true");
+        System.setProperty("fish.vulkan.terrainBatch", "true");
+        System.setProperty("fish.vulkan.terrainBudget", "true");
         System.setProperty("fish.rt.taa", "true");
         System.setProperty("fish.rt.waterOptics", "false");
         System.setProperty("fish.rtx.hdr10", "true");
@@ -287,7 +291,12 @@ public final class RtxSceneProbe {
         check("off".equals(LightingProgram.mode()) && LightingProgram.renderScale() == 1
                 && !LightingProgram.enabled(Feature.TAA) && LightingProgram.enabled(Feature.WATER_OPTICS)
                 && !LightingProgram.enabled(Feature.HDR10), "unregistered renderer ignores mod properties");
+        check(!LightingProgram.performance().profiling() && !LightingProgram.performance().terrainBatch()
+                && !LightingProgram.performance().terrainBudget(), "performance options require a provider");
         LightingProgram.register(program);
+        check(LightingProgram.performance().profiling() && LightingProgram.performance().minimalProfile()
+                && LightingProgram.performance().terrainBatch() && LightingProgram.performance().terrainBudget(),
+                "performance options supplied by mod");
         check(LightingProgram.enabled(Feature.TAA) && !LightingProgram.enabled(Feature.WATER_OPTICS)
                 && LightingProgram.enabled(Feature.HDR10) && LightingProgram.renderScale() == .75f,
                 "registered renderer uses mod properties");

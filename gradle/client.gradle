@@ -10,6 +10,10 @@ tasks.named('runClient', JavaExec) {
     jvmArgumentProviders.add({ ["-Dfish.runtimeNamespace=intermediary", "-Dfabric.development=true"] } as CommandLineArgumentProvider)
     classpath = files(game, configurations.fishloader, configurations.fishRuntimeLibraries,
             configurations.fishLwjgl3, configurations.fishLwjgl3Natives, configurations.graphicsRuntimeClasspath)
+    for (key in ['fish.profile', 'fish.profile.minimal']) {
+        def value = providers.systemProperty(key)
+        if (value.isPresent()) systemProperty key, value.get()
+    }
     for (prefix in ['fish.rt.', 'fish.rtx.', 'fish.vulkan.']) {
         systemProperties providers.systemPropertiesPrefixedBy(prefix).get()
     }

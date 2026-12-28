@@ -5,6 +5,7 @@ import java.util.function.*;
 import net.xiaoyu233.fml.config.VideoSettingsRegistry;
 import net.xiaoyu233.fml.config.VideoSettingsRegistry.*;
 import org.lwjglx.opengl.Display;
+import static com.pixulse.video.VideoOption.BATCH;
 import static com.pixulse.video.VideoOption.BUDGET;
 
 /** One draft per Highway menu. Initialization runs before selecting ray and terrain mixins. */
@@ -31,6 +32,7 @@ public final class PerformancePanel implements Panel {
 
     @Override public void engine(Controls ui, boolean vulkan) {
         this.ui = ui;
+        toggle(BATCH, vulkan && batchAvailable());
         toggle(BUDGET, vulkan);
     }
 
@@ -144,14 +146,23 @@ public final class PerformancePanel implements Panel {
         rtScale = VideoOption.rtScaleDefault();
     }
 
+    private static boolean batchAvailable() {
+        return !Display.isVulkan() || Display.terrainBatchAvailable();
+    }
+
     @Override public void preset(Preset preset) {
+        if (!BATCH.locked()) {
+            if (preset != Preset.COMPATIBLE && batchAvailable()) draft.add(BATCH);
+            else draft.remove(BATCH);
+        }
         if (BUDGET.locked()) return;
         if (preset == Preset.PERFORMANCE) draft.add(BUDGET);
         else draft.remove(BUDGET);
     }
 
     @Override public boolean matches(Preset preset) {
-        return BUDGET.locked() || draft.contains(BUDGET) == (preset == Preset.PERFORMANCE);
+        return (BATCH.locked() || draft.contains(BATCH) == (preset != Preset.COMPATIBLE && batchAvailable()))
+                && (BUDGET.locked() || draft.contains(BUDGET) == (preset == Preset.PERFORMANCE));
     }
 
     @Override public void collect(Edits edits) {

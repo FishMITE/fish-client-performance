@@ -6,6 +6,11 @@ import org.lwjglx.graphics.LightingProgram.Compute;
 import org.lwjglx.graphics.LightingProgram.Variant;
 
 public record RayProgram(String mode) implements LightingProgram.Provider {
+    @Override public boolean profiling() { return Boolean.getBoolean("fish.profile"); }
+    @Override public boolean minimalProfile() { return Boolean.getBoolean("fish.profile.minimal"); }
+    @Override public boolean terrainBatch() { return Boolean.getBoolean("fish.vulkan.terrainBatch"); }
+    @Override public boolean terrainBudget() { return Boolean.getBoolean("fish.vulkan.terrainBudget"); }
+
     @Override public boolean enabled(LightingProgram.Feature feature) {
         String property = switch (feature) {
             case ADAPTIVE_PROBES -> "fish.rt.adaptiveProbes";

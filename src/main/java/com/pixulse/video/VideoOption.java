@@ -13,6 +13,7 @@ import static org.moddedmite.fishloader.config.VideoSettings.VIDEO;
 
 /** Client settings read before the transformer and LWJGL select their backends. */
 public enum VideoOption {
+    BATCH(org.moddedmite.fishloader.config.VideoSettings.BATCH, "fish.vulkan.terrainBatch", false, "batch"),
     BUDGET(PerformanceSettings.BUDGET, "fish.vulkan.terrainBudget", false, "budget"),
     RT_TAA(PerformanceSettings.RT_TAA, "fish.rt.taa", true, "rt.taa"),
     RT_TEMPORAL_UPSCALE(PerformanceSettings.RT_TEMPORAL_UPSCALE, "fish.rt.temporalUpscale", true, "rt.temporal_upscale"),
@@ -72,7 +73,9 @@ public enum VideoOption {
         PerformanceSettings.RT_MODE.requiresRestart();
         PerformanceSettings.RT_RENDER_SCALE.requiresRestart();
         RtxOption.freezeSettings();
-        if (!BUDGET.locked() && BUDGET.requested()) System.setProperty(BUDGET.property, "true");
+        for (var option : List.of(BATCH, BUDGET)) {
+            if (!option.locked() && option.requested()) System.setProperty(option.property, "true");
+        }
         boolean vulkanRequested = net.xiaoyu233.fml.config.VideoOption.VULKAN.requested();
         String mode = rtModeRequested();
         if (!rtModeLocked() && vulkanRequested && !"off".equals(mode)) {
