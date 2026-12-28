@@ -1,5 +1,7 @@
 package com.pixulse.raytracing.vulkan;
 
+import org.lwjglx.graphics.LightingProgram;
+import org.lwjglx.graphics.LightingProgram.Feature;
 import org.lwjglx.vulkan.TerrainLightingData;
 
 import com.pixulse.raytracing.vulkan.RtxPost;
@@ -173,6 +175,8 @@ public final class RtxSceneProbe {
     }
 
     public static void main(String[] args) throws java.io.IOException {
+        check(RayProgram.scale(".5") == .5f && RayProgram.scale(".75") == .75f
+                && RayProgram.scale("1") == 1, "render scale");
         var defaults = program.settings(true, true);
         check(defaults.depth() == 8 && defaults.spp() == 2 && defaults.limit() == 128, "real-time defaults");
         check(defaults.captureSamples() <= defaults.limit(), "bounded photo samples");
@@ -272,5 +276,20 @@ public final class RtxSceneProbe {
         check(scene.snapshot(0, 0, 0).instances().equals(opaque.instances()), "retire translucent pass");
         scene.remove(3);
         check(scene.snapshot(0, 0, 0).instances().isEmpty(), "empty scene");
+        verifyLightingOptions();
+    }
+
+    private static void verifyLightingOptions() {
+        System.setProperty("fish.rt.taa", "true");
+        System.setProperty("fish.rt.waterOptics", "false");
+        System.setProperty("fish.rtx.hdr10", "true");
+        System.setProperty("fish.rt.renderScale", ".75");
+        check("off".equals(LightingProgram.mode()) && LightingProgram.renderScale() == 1
+                && !LightingProgram.enabled(Feature.TAA) && LightingProgram.enabled(Feature.WATER_OPTICS)
+                && !LightingProgram.enabled(Feature.HDR10), "unregistered renderer ignores mod properties");
+        LightingProgram.register(program);
+        check(LightingProgram.enabled(Feature.TAA) && !LightingProgram.enabled(Feature.WATER_OPTICS)
+                && LightingProgram.enabled(Feature.HDR10) && LightingProgram.renderScale() == .75f,
+                "registered renderer uses mod properties");
     }
 }

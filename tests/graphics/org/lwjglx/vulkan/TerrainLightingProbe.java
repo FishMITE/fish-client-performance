@@ -39,8 +39,7 @@ public final class TerrainLightingProbe {
                 System.out.println("OpenGL skipped terrain lighting");
                 return;
             }
-            if (TerrainTargets.scale(".5") != .5f || TerrainTargets.scale(".75") != .75f
-                    || TerrainTargets.scale("1") != 1 || (!VulkanContext.CINEMATIC && TerrainTargets.SCALE != 1))
+            if (!VulkanContext.CINEMATIC && TerrainTargets.SCALE != 1)
                 throw new AssertionError("Unexpected lighting scale");
             LegacyGL.glEnable(GL_DEPTH_TEST);
             LegacyGL.glActiveTexture(GL_TEXTURE1);
